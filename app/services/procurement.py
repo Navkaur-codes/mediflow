@@ -1,0 +1,103 @@
+"""Intelligent procurement planning (continuous-review reorder-point policy).
+
+    safety stock   SS  = z * sigma * sqrt(L)
+    reorder point  ROP = d * L + SS
+    position       IP  = usable stock + incoming transfers - outgoing transfers
+    order qty      Q   = d * (L + review period) + SS - IP      (when IP <= ROP)
+
+``d`` is the *forecast* mean daily demand over the planning window, so rising
+demand trends increase the order automatically.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from datetime import date, timedelta
+from statistics import fmean
+
+from app.config import Settings
+from app.models.schemas import (
+    Medicine,
+    PurchaseRecommendation,
+    RiskLevel,
+    StockForecast,
+    TransferProposal,
+)
+
+LOOKAHEAD_DAYS = 7  # also flag items that will hit their reorder point within a week
+
+
+def net_transfers(transfers: list[TransferProposal]) -> dict[tuple[str, str], int]:
+    """Net units per (facility, medicine): positive = incoming."""
+    net: dict[tuple[str, str], int] = defaultdict(int)
+    for t in transfers:
+        net[(t.to_facility_id, t.medicine_id)] += t.quantity
+        net[(t.from_facility_id, t.medicine_id)] -= t.quantity
+    return net
+
+
+def plan_purchase(
+    forecast: StockForecast, medicine: Medicine, net_incoming: int, settings: Settings, as_of: date
+) -> PurchaseRecommendation | None:
+    lead = medicine.lead_time_days
+    window = forecast.forecast_daily[: lead + settings.review_period_days] or [0.0]
+    demand = fmean(window)
+    if demand <= 0:
+        return None
+    safety_stock = settings.service_level_z * forecast.demand_std * math.sqrt(lead)
+    reorder_point = demand * lead + safety_stock
+    position = forecast.usable_stock + net_incoming
+    days_until_reorder = (position - reorder_point) / demand
+    if days_until_reorder > LOOKAHEAD_DAYS:
+        return None
+
+    quantity = math.ceil(demand * (lead + settings.review_period_days) + safety_stock - position)
+    if quantity <= 0:
+        return None
+    if position < demand * lead:
+        urgency = RiskLevel.CRITICAL
+        reason = (
+            f"Stock position ({position}) will not last the {lead}-day lead time; "
+            "order immediately and bridge with a transfer."
+        )
+    elif position <= reorder_point:
+        urgency = RiskLevel.HIGH
+        reason = f"Stock position ({position}) is below the reorder point ({round(reorder_point)})."
+    else:
+        urgency = RiskLevel.MEDIUM
+        reason = (
+            f"Reorder point ({round(reorder_point)}) will be reached in "
+            f"~{math.ceil(days_until_reorder)} days at forecast demand."
+        )
+    if forecast.trend_pct >= 10:
+        reason += f" Demand is trending up {forecast.trend_pct:.0f}%."
+    return PurchaseRecommendation(
+        facility_id=forecast.facility_id,
+        medicine_id=forecast.medicine_id,
+        quantity=quantity,
+        reorder_point=round(reorder_point),
+        inventory_position=position,
+        order_by=as_of + timedelta(days=max(0, math.floor(days_until_reorder))),
+        estimated_cost=round(quantity * medicine.unit_cost, 2),
+        urgency=urgency,
+        reason=reason,
+    )
+
+
+def plan_procurement(
+    forecasts: dict[tuple[str, str], StockForecast],
+    medicines: dict[str, Medicine],
+    transfers: list[TransferProposal],
+    settings: Settings,
+    as_of: date,
+) -> list[PurchaseRecommendation]:
+    net = net_transfers(transfers)
+    plans = [
+        plan
+        for key, forecast in forecasts.items()
+        if (plan := plan_purchase(forecast, medicines[key[1]], net.get(key, 0), settings, as_of))
+    ]
+    order = {RiskLevel.CRITICAL: 0, RiskLevel.HIGH: 1, RiskLevel.MEDIUM: 2, RiskLevel.LOW: 3}
+    plans.sort(key=lambda p: (order[p.urgency], p.order_by))
+    return plans

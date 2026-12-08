@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="MediFlow predicts essential medicine stockouts, flags expiring stock and recommends transfers and purchase orders across health facilities.">
+  <meta name="color-scheme" content="light dark">
+  <title>MediFlow · Medicine Supply Intelligence</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M13 7h6v6h6v6h-6v6h-6v-6H7v-6h6z' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css?v=1.0.3">
+  <script src="/static/app.js?v=1.0.3" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <div class="layout">
+    <aside class="sidebar" aria-label="Primary">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="32" height="32"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M13 7h6v6h6v6h-6v6h-6v-6H7v-6h6z" fill="#fff"/></svg>
+        </span>
+        <span>
+          <span class="brand-name">MediFlow</span>
+          <span class="brand-tag">Supply intelligence</span>
+        </span>
+      </div>
+
+      <nav aria-label="Sections">
+        <ul class="nav-list" id="nav-list">
+          <li><a href="#overview" data-route="overview"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 13h8V3H3zm0 8h8v-6H3zm10 0h8V11h-8zm0-18v6h8V3z"/></svg><span>Overview</span><span class="nav-badge" data-badge="overview"></span></a></li>
+          <li><a href="#forecast" data-route="forecast"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8v4h2V3h-8v2h4l-6 6-4-4-8 8z"/></svg><span>Stockout forecast</span><span class="nav-badge" data-badge="forecast"></span></a></li>
+          <li><a href="#expiry" data-route="expiry"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 11h-5v-2h3V6h2z"/></svg><span>Expiry risk</span><span class="nav-badge" data-badge="expiry"></span></a></li>
+          <li><a href="#redistribution" data-route="redistribution"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 7h11l-3-3 1.4-1.4L22 8l-5.6 5.4L15 12l3-3H7zm10 10H6l3 3-1.4 1.4L2 16l5.6-5.4L9 12l-3 3h11z"/></svg><span>Redistribution</span><span class="nav-badge" data-badge="redistribution"></span></a></li>
+          <li><a href="#procurement" data-route="procurement"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 18a2 2 0 100 4 2 2 0 000-4zm10 0a2 2 0 100 4 2 2 0 000-4zM5.2 5H21l-2 8H7.1l-.9 2H19v2H3l2.6-5L3 3H1V1h3.3z"/></svg><span>Procurement</span><span class="nav-badge" data-badge="procurement"></span></a></li>
+          <li><a href="#assistant" data-route="assistant"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16v12H7l-3 3zm4 5v2h2V9zm4 0v2h2V9z"/></svg><span>AI assistant</span></a></li>
+        </ul>
+      </nav>
+
+      <p class="sidebar-foot">Simulated data for demonstration. Transfers and orders are proposals for authorised personnel.</p>
+    </aside>
+
+    <div class="content">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1 id="page-title" tabindex="-1">Overview</h1>
+          <p id="page-subtitle" class="muted">What needs attention today</p>
+        </div>
+        <div class="topbar-controls">
+          <label class="field" for="facility-select">
+            <span class="field-label">Facility</span>
+            <select id="facility-select">
+              <option value="">All facilities</option>
+            </select>
+          </label>
+          <span class="chip" id="asof-chip" aria-label="Data date">—</span>
+          <span class="chip" id="ai-chip">AI: checking…</span>
+        </div>
+      </header>
+
+      <main id="main" tabindex="-1">
+        <div id="view" class="view" aria-busy="true">
+          <div class="loading" role="status">Loading supply intelligence…</div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
