@@ -11,6 +11,10 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 
+def _clean(raw: str | None) -> str:
+    return (raw or "").strip().strip("\"'").strip()
+
+
 def _env_float(name: str, default: float) -> float:
     raw = os.getenv(name)
     try:
@@ -61,8 +65,9 @@ def get_settings() -> Settings:
     """Build settings from the environment (cached for the process lifetime)."""
     origins = tuple(o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip())
     return Settings(
-        groq_api_key=os.getenv("GROQ_API_KEY") or None,
-        groq_model=os.getenv("GROQ_MODEL", Settings.groq_model),
+        # Strip whitespace/quotes that often sneak in when pasting keys into a host dashboard.
+        groq_api_key=_clean(os.getenv("GROQ_API_KEY")) or None,
+        groq_model=_clean(os.getenv("GROQ_MODEL")) or Settings.groq_model,
         max_transfer_distance_km=_env_float("MAX_TRANSFER_DISTANCE_KM", Settings.max_transfer_distance_km),
         safety_days=_env_int("SAFETY_DAYS", Settings.safety_days),
         assistant_rate_limit_per_minute=_env_int(

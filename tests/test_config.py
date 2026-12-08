@@ -29,3 +29,15 @@ def test_invalid_numbers_fall_back_to_defaults(monkeypatch):
         assert settings.groq_api_key is None
     finally:
         get_settings.cache_clear()
+
+
+def test_pasted_key_whitespace_and_quotes_are_removed(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", '  "gsk_abc"\n')
+    monkeypatch.setenv("GROQ_MODEL", " ")
+    get_settings.cache_clear()
+    try:
+        settings = get_settings()
+        assert settings.groq_api_key == "gsk_abc"
+        assert settings.groq_model == "llama-3.3-70b-versatile"
+    finally:
+        get_settings.cache_clear()

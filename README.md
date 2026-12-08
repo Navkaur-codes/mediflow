@@ -2,7 +2,7 @@
 
 > Predict essential-medicine stockouts **before they happen**, cut expiry wastage, move surplus stock to where it is needed and plan purchases, all with an explanation of every decision.
 
-![tests](https://img.shields.io/badge/tests-93%20passing-brightgreen) ![coverage](https://img.shields.io/badge/coverage-99%25-brightgreen) ![python](https://img.shields.io/badge/python-3.11-blue) ![license](https://img.shields.io/badge/license-MIT-lightgrey)
+![tests](https://img.shields.io/badge/tests-95%20passing-brightgreen) ![coverage](https://img.shields.io/badge/coverage-99%25-brightgreen) ![python](https://img.shields.io/badge/python-3.11-blue) ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 
 ---
 
@@ -132,7 +132,7 @@ app/
 │   ├── routes.py        # REST endpoints
 │   └── rate_limit.py    # sliding-window limiter
 └── static/              # index.html, styles.css, app.js
-tests/                   # 93 tests, 99% coverage
+tests/                   # 95 tests, 99% coverage
 ```
 
 ## 6. Run it locally
@@ -149,7 +149,7 @@ Optional LLM answers: copy `.env.example`, set `GROQ_API_KEY` in your shell or o
 ### Tests and lint
 ```bash
 pip install -r requirements-dev.txt
-pytest --cov=app          # 93 tests, ~99% coverage
+pytest --cov=app          # 95 tests, ~99% coverage
 ruff check . && ruff format --check .
 ```
 
@@ -189,7 +189,7 @@ ruff check . && ruff format --check .
 - GZip compression, and the client caches GET responses in memory.
 - No heavy dependencies (no numpy or pandas), a small Docker image and fast cold starts on free hosting.
 
-**Testing:** 93 pytest tests (unit tests per model, scenario tests for the challenge example, API contract and validation tests, security-header tests, rate-limit tests, and mocked Groq success and failure). Coverage is 99% and CI enforces at least 90%.
+**Testing:** 95 pytest tests (unit tests per model, scenario tests for the challenge example, API contract and validation tests, security-header tests, rate-limit tests, and mocked Groq success and failure). Coverage is 99% and CI enforces at least 90%.
 
 **Accessibility (WCAG 2.1 AA minded)**
 - Skip link, semantic landmarks, one `h1` per view, and focus moves to the heading on navigation.

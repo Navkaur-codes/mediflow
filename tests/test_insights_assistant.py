@@ -120,3 +120,15 @@ def test_assistant_falls_back_when_groq_fails(result, repo, response):
         _groq_settings(), client=httpx.Client(transport=httpx.MockTransport(lambda r: response))
     )
     assert bot.answer("run out?", FactSheet(result, repo, None)).source == "rules"
+
+
+def test_describe_llm_error_reports_status_and_provider_message():
+    from app.services.assistant import describe_llm_error
+
+    request = httpx.Request("POST", "https://api.groq.com")
+    response = httpx.Response(401, json={"error": {"message": "Invalid API Key"}}, request=request)
+    error = httpx.HTTPStatusError("boom", request=request, response=response)
+    assert describe_llm_error(error) == "HTTP 401: Invalid API Key"
+    bare = httpx.HTTPStatusError("boom", request=request, response=httpx.Response(500, request=request))
+    assert describe_llm_error(bare) == "HTTP 500: no details"
+    assert describe_llm_error(KeyError("choices")) == "KeyError"

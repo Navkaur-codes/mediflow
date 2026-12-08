@@ -180,6 +180,21 @@ def sanitise_question(question: str, max_chars: int) -> str:
     return _WHITESPACE.sub(" ", cleaned).strip()[:max_chars]
 
 
+def describe_llm_error(exc: Exception) -> str:
+    """Short, secret-free description of an LLM failure for the logs.
+
+    For HTTP errors it includes the status code and the provider's own error
+    message (e.g. "invalid_api_key", "model decommissioned"), capped in length.
+    """
+    if isinstance(exc, httpx.HTTPStatusError):
+        try:
+            message = str(exc.response.json().get("error", {}).get("message", ""))
+        except (ValueError, AttributeError):
+            message = ""
+        return f"HTTP {exc.response.status_code}: {message[:200] or 'no details'}"
+    return type(exc).__name__
+
+
 class SupplyAssistant:
     def __init__(self, settings: Settings, client: httpx.Client | None = None) -> None:
         self._settings = settings
@@ -195,8 +210,8 @@ class SupplyAssistant:
             try:
                 return AssistantAnswer(answer=self._ask_groq(question, facts), source="groq")
             except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
-                # Log the failure type only; never the key or full payload.
-                logger.warning("Groq request failed (%s); using rule-based answer", type(exc).__name__)
+                # Log status and provider message only; never the key or the prompt.
+                logger.warning("Groq request failed (%s); using rule-based answer", describe_llm_error(exc))
         return AssistantAnswer(answer=rule_based_answer(question, facts), source="rules")
 
     def _ask_groq(self, question: str, facts: FactSheet) -> str:
