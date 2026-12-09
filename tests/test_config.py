@@ -38,6 +38,6 @@ def test_pasted_key_whitespace_and_quotes_are_removed(monkeypatch):
     try:
         settings = get_settings()
         assert settings.groq_api_key == "gsk_abc"
-        assert settings.groq_model == "llama-3.3-70b-versatile"
+        assert settings.groq_model == "openai/gpt-oss-120b"
     finally:
         get_settings.cache_clear()

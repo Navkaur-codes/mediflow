@@ -38,7 +38,7 @@ class Settings:
     app_name: str = "MediFlow"
     # Optional LLM integration (Groq free tier, OpenAI-compatible endpoint).
     groq_api_key: str | None = None
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "openai/gpt-oss-120b"
     groq_url: str = "https://api.groq.com/openai/v1/chat/completions"
     llm_timeout_seconds: float = 12.0
 

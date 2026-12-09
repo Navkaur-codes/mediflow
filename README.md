@@ -2,7 +2,7 @@
 
 > Predict essential-medicine stockouts **before they happen**, cut expiry wastage, move surplus stock to where it is needed and plan purchases, all with an explanation of every decision.
 
-![tests](https://img.shields.io/badge/tests-95%20passing-brightgreen) ![coverage](https://img.shields.io/badge/coverage-99%25-brightgreen) ![python](https://img.shields.io/badge/python-3.11-blue) ![license](https://img.shields.io/badge/license-MIT-lightgrey)
+![tests](https://img.shields.io/badge/tests-96%20passing-brightgreen) ![coverage](https://img.shields.io/badge/coverage-99%25-brightgreen) ![python](https://img.shields.io/badge/python-3.11-blue) ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 
 ---
 
@@ -93,7 +93,7 @@ The score (0–100) combines time pressure (up to 80), clinical criticality (+10
 `SS = z·σ·√L` (z = 1.65, about a 95% service level) · `ROP = d·L + SS` · `IP = usable + incoming − outgoing transfers`. If `IP ≤ ROP` (or ROP will be reached within 7 days), order `Q = d·(L + 30) + SS − IP`. Urgency is CRITICAL when IP cannot cover the lead time.
 
 ### 3.6 AI assistant (free tech, works offline)
-- **Optional Groq LLM** (free tier, `llama-3.3-70b-versatile`): enable it by setting `GROQ_API_KEY`. The model gets a compact *fact sheet* built from the analytics and is told to answer only from it.
+- **Optional Groq LLM** (free tier, OpenAI's open-weight `openai/gpt-oss-120b`; override with `GROQ_MODEL`): enable it by setting `GROQ_API_KEY`. The model gets a compact *fact sheet* built from the analytics and is told to answer only from it.
 - **Offline rule engine:** without a key, or if Groq fails or times out, an intent-based responder answers from the same facts, so the feature always works.
 
 ## 4. Tech stack (100% free)
@@ -132,7 +132,7 @@ app/
 │   ├── routes.py        # REST endpoints
 │   └── rate_limit.py    # sliding-window limiter
 └── static/              # index.html, styles.css, app.js
-tests/                   # 95 tests, 99% coverage
+tests/                   # 96 tests, 99% coverage
 ```
 
 ## 6. Run it locally
@@ -149,7 +149,7 @@ Optional LLM answers: copy `.env.example`, set `GROQ_API_KEY` in your shell or o
 ### Tests and lint
 ```bash
 pip install -r requirements-dev.txt
-pytest --cov=app          # 95 tests, ~99% coverage
+pytest --cov=app          # 96 tests, ~99% coverage
 ruff check . && ruff format --check .
 ```
 
@@ -189,7 +189,7 @@ ruff check . && ruff format --check .
 - GZip compression, and the client caches GET responses in memory.
 - No heavy dependencies (no numpy or pandas), a small Docker image and fast cold starts on free hosting.
 
-**Testing:** 95 pytest tests (unit tests per model, scenario tests for the challenge example, API contract and validation tests, security-header tests, rate-limit tests, and mocked Groq success and failure). Coverage is 99% and CI enforces at least 90%.
+**Testing:** 96 pytest tests (unit tests per model, scenario tests for the challenge example, API contract and validation tests, security-header tests, rate-limit tests, and mocked Groq success and failure). Coverage is 99% and CI enforces at least 90%.
 
 **Accessibility (WCAG 2.1 AA minded)**
 - Skip link, semantic landmarks, one `h1` per view, and focus moves to the heading on navigation.

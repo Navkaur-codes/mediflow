@@ -215,10 +215,12 @@ class SupplyAssistant:
         return AssistantAnswer(answer=rule_based_answer(question, facts), source="rules")
 
     def _ask_groq(self, question: str, facts: FactSheet) -> str:
-        payload = {
-            "model": self._settings.groq_model,
+        model = self._settings.groq_model
+        payload: dict[str, object] = {
+            "model": model,
             "temperature": 0.2,
-            "max_tokens": 300,
+            # Reasoning models spend part of this budget thinking before they answer.
+            "max_tokens": 1024,
             "messages": [
                 {"role": "system", "content": _SYSTEM_PROMPT},
                 {
@@ -228,6 +230,9 @@ class SupplyAssistant:
                 },
             ],
         }
+        if model.startswith("openai/gpt-oss"):
+            # Keep the hidden reasoning short so answers stay fast and fit the token budget.
+            payload["reasoning_effort"] = "low"
         headers = {"Authorization": f"Bearer {self._settings.groq_api_key}"}
         client = self._client or httpx.Client(timeout=self._settings.llm_timeout_seconds)
         try:

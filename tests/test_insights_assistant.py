@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -105,6 +107,21 @@ def test_assistant_uses_groq_when_configured(result, repo):
     assert answer.source == "groq" and answer.answer == "Order ORS now."
     assert seen["auth"] == "Bearer test-key"
     assert "FACTS" in seen["body"]
+    body = json.loads(seen["body"])
+    assert body["model"] == "openai/gpt-oss-120b" and body["reasoning_effort"] == "low"
+
+
+def test_non_reasoning_model_gets_no_reasoning_effort(result, repo):
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.read())
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    settings = Settings(groq_api_key="test-key", groq_model="llama-3.1-8b-instant")
+    bot = SupplyAssistant(settings, client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert bot.answer("status?", FactSheet(result, repo, None)).source == "groq"
+    assert "reasoning_effort" not in seen["body"]
 
 
 @pytest.mark.parametrize(
