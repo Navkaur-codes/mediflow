@@ -3,7 +3,7 @@ from datetime import date, timedelta
 import pytest
 
 from app.data.seed import FACILITIES, MEDICINES
-from app.models.schemas import Batch, RiskLevel
+from app.models.schemas import Batch, RiskLevel, TransferStatus
 from app.services.procurement import net_transfers, plan_procurement, plan_purchase
 from app.services.redistribution import (
     RedistributionInput,
@@ -144,10 +144,14 @@ def test_upcoming_reorder_is_medium_with_future_date(settings):
     assert plan.order_by == AS_OF + timedelta(days=3)
 
 
-def test_net_transfers_and_sorted_plan(result, settings):
-    net = net_transfers(result.transfers)
+def test_net_transfers_count_only_approved(result, settings):
     t = result.transfers[0]
-    assert net[(t.to_facility_id, t.medicine_id)] >= t.quantity
+    assert t.status is TransferStatus.PENDING_APPROVAL
+    assert net_transfers(result.transfers) == {}  # nothing approved yet
+    approved = [t.model_copy(update={"status": TransferStatus.APPROVED})]
+    net = net_transfers(approved)
+    assert net[(t.to_facility_id, t.medicine_id)] == t.quantity
+    assert net[(t.from_facility_id, t.medicine_id)] == -t.quantity
     plans = plan_procurement(result.forecasts, MEDS, result.transfers, settings, AS_OF)
     ranks = ["CRITICAL", "HIGH", "MEDIUM", "LOW"]
     assert [ranks.index(p.urgency.value) for p in plans] == sorted(
@@ -161,3 +165,19 @@ def test_dataset_is_deterministic():
     first, second = build_dataset(as_of=date(2026, 3, 1)), build_dataset(as_of=date(2026, 3, 1))
     assert first.batches == second.batches
     assert first.consumption == second.consumption
+
+
+def test_allocation_follows_shelf_life_caps_batch_by_batch(settings):
+    # Receiver uses 2/day: the short-dated lot can only cover (6 - 1 transit) x 2 = 10 units,
+    # so the rest must come from the long-dated lot, and the donor's lots are debited exactly so.
+    receiver = make_forecast("FAC-A", usable=0, demand=2.0, days=0)
+    donor = make_forecast("FAC-B", usable=200, demand=0.5, days=None, risk=RiskLevel.LOW)
+    batches = {
+        ("FAC-B", "MED-AMX"): [
+            _batch("FAC-B", "MED-AMX", 50, 6, bid="short"),
+            _batch("FAC-B", "MED-AMX", 150, 300, bid="long"),
+        ]
+    }
+    (proposal,) = propose_transfers(_input([receiver, donor], batches, {"short": 47}), settings)
+    assert [(a.batch_id, a.quantity) for a in proposal.allocations] == [("short", 10), ("long", 24)]
+    assert proposal.quantity == 34 and proposal.wastage_avoided == 10

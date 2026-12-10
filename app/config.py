@@ -44,7 +44,8 @@ class Settings:
 
     # Forecasting / inventory policy.
     history_days: int = 90
-    forecast_horizon_days: int = 60
+    # Must exceed the 90-day expiry window so late-expiring batches are simulated too.
+    forecast_horizon_days: int = 120
     safety_days: int = 7  # buffer added on top of supplier lead time
     service_level_z: float = 1.65  # ~95% cycle service level
     review_period_days: int = 30  # procurement covers this many days after lead time
@@ -54,10 +55,18 @@ class Settings:
     min_transfer_units: int = 5
     road_km_per_day: float = 250.0
 
-    # Abuse protection for the assistant endpoint.
+    # Abuse protection for the assistant and what-if endpoints.
     assistant_max_chars: int = 500
     assistant_rate_limit_per_minute: int = 20
+    scenario_rate_limit_per_minute: int = 60
     allowed_origins: tuple[str, ...] = ()
+    # Behind a reverse proxy (Render, Cloud Run) the real client IP is the entry the
+    # proxy appended last to X-Forwarded-For. Off by default: never trust it blindly.
+    trust_proxy_headers: bool = False
+
+    # Human-in-the-loop approvals. When set, approving/executing a transfer needs
+    # "Authorization: Bearer <token>". When unset the app runs in open demo mode.
+    approver_token: str | None = None
 
 
 @lru_cache(maxsize=1)
@@ -74,4 +83,6 @@ def get_settings() -> Settings:
             "ASSISTANT_RATE_LIMIT_PER_MINUTE", Settings.assistant_rate_limit_per_minute
         ),
         allowed_origins=origins,
+        trust_proxy_headers=_clean(os.getenv("TRUST_PROXY_HEADERS")).lower() in {"1", "true", "yes"},
+        approver_token=_clean(os.getenv("APPROVER_TOKEN")) or None,
     )

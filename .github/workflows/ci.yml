@@ -17,6 +17,25 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install -r requirements-dev.txt
-      - run: ruff check .
-      - run: ruff format --check .
-      - run: pytest --cov=app --cov-report=term-missing
+      - name: Lint and format
+        run: |
+          ruff check .
+          ruff format --check .
+      - name: Tests with coverage gate (fail under 90%)
+        run: pytest --cov=app --cov-report=term-missing
+      - name: Dependency vulnerability audit
+        run: pip-audit -r requirements.txt --strict
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t mediflow:ci .
+      - name: Smoke-test the container (non-root, health and verification endpoints)
+        run: |
+          docker run -d --name mediflow -p 8000:8000 mediflow:ci
+          for i in $(seq 1 30); do curl -fs http://localhost:8000/api/health && break; sleep 1; done
+          test "$(docker exec mediflow id -u)" = "10001"
+          curl -fs http://localhost:8000/api/verify | python3 -c "import json,sys; r=json.load(sys.stdin); sys.exit(0 if r['passed'] else 1)"

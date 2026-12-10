@@ -2,11 +2,13 @@
 
     safety stock   SS  = z * sigma * sqrt(L)
     reorder point  ROP = d * L + SS
-    position       IP  = usable stock + incoming transfers - outgoing transfers
+    position       IP  = usable stock + APPROVED incoming - APPROVED outgoing transfers
     order qty      Q   = d * (L + review period) + SS - IP      (when IP <= ROP)
 
 ``d`` is the *forecast* mean daily demand over the planning window, so rising
-demand trends increase the order automatically.
+demand trends increase the order automatically. Only transfers that authorised
+staff have approved count towards the position: a pending or rejected proposal
+never reduces an order. O(P log P) for P facility x medicine pairs.
 """
 
 from __future__ import annotations
@@ -17,29 +19,42 @@ from datetime import date, timedelta
 from statistics import fmean
 
 from app.config import Settings
+from app.constants import REORDER_LOOKAHEAD_DAYS, RISING_TREND_PCT
 from app.models.schemas import (
     Medicine,
     PurchaseRecommendation,
     RiskLevel,
     StockForecast,
     TransferProposal,
+    TransferStatus,
 )
+from app.services.risk import severity_rank
 
-LOOKAHEAD_DAYS = 7  # also flag items that will hit their reorder point within a week
+LOOKAHEAD_DAYS = REORDER_LOOKAHEAD_DAYS
 
 
-def net_transfers(transfers: list[TransferProposal]) -> dict[tuple[str, str], int]:
-    """Net units per (facility, medicine): positive = incoming."""
+def net_transfers(
+    transfers: list[TransferProposal], statuses: tuple[TransferStatus, ...] = (TransferStatus.APPROVED,)
+) -> dict[tuple[str, str], int]:
+    """Net units per (facility, medicine) for transfers in ``statuses``: positive = incoming. O(T)."""
     net: dict[tuple[str, str], int] = defaultdict(int)
     for t in transfers:
+        if t.status not in statuses:
+            continue
         net[(t.to_facility_id, t.medicine_id)] += t.quantity
         net[(t.from_facility_id, t.medicine_id)] -= t.quantity
     return net
 
 
 def plan_purchase(
-    forecast: StockForecast, medicine: Medicine, net_incoming: int, settings: Settings, as_of: date
+    forecast: StockForecast,
+    medicine: Medicine,
+    net_incoming: int,
+    settings: Settings,
+    as_of: date,
+    pending_incoming: int = 0,
 ) -> PurchaseRecommendation | None:
+    """Reorder-point decision for one facility x medicine pair. O(L + R) for the demand window."""
     lead = medicine.lead_time_days
     window = forecast.forecast_daily[: lead + settings.review_period_days] or [0.0]
     demand = fmean(window)
@@ -70,8 +85,13 @@ def plan_purchase(
             f"Reorder point ({round(reorder_point)}) will be reached in "
             f"~{math.ceil(days_until_reorder)} days at forecast demand."
         )
-    if forecast.trend_pct >= 10:
+    if forecast.trend_pct >= RISING_TREND_PCT:
         reason += f" Demand is trending up {forecast.trend_pct:.0f}%."
+    if pending_incoming > 0:
+        reason += (
+            f" A proposed transfer of {pending_incoming} units awaits approval; approving it "
+            "lowers this order."
+        )
     return PurchaseRecommendation(
         facility_id=forecast.facility_id,
         medicine_id=forecast.medicine_id,
@@ -92,12 +112,17 @@ def plan_procurement(
     settings: Settings,
     as_of: date,
 ) -> list[PurchaseRecommendation]:
+    """Purchase plan for every stocked pair, most urgent first."""
     net = net_transfers(transfers)
+    pending = net_transfers(transfers, (TransferStatus.PENDING_APPROVAL,))
     plans = [
         plan
         for key, forecast in forecasts.items()
-        if (plan := plan_purchase(forecast, medicines[key[1]], net.get(key, 0), settings, as_of))
+        if (
+            plan := plan_purchase(
+                forecast, medicines[key[1]], net.get(key, 0), settings, as_of, max(0, pending.get(key, 0))
+            )
+        )
     ]
-    order = {RiskLevel.CRITICAL: 0, RiskLevel.HIGH: 1, RiskLevel.MEDIUM: 2, RiskLevel.LOW: 3}
-    plans.sort(key=lambda p: (order[p.urgency], p.order_by))
+    plans.sort(key=lambda p: (severity_rank(p.urgency), p.order_by))
     return plans

@@ -4,17 +4,20 @@ from __future__ import annotations
 
 from datetime import date
 
+from app.constants import EXPIRY_WINDOW_DAYS
 from app.models.schemas import Batch, ExpiryAction, ExpiryRisk, Medicine
 
-DEFAULT_WINDOW_DAYS = 90
+DEFAULT_WINDOW_DAYS = EXPIRY_WINDOW_DAYS
+_USE_FIRST_FRACTION = 3  # batches in the first third of the window are dispensed first
 
 
 def choose_action(
     projected_wastage: int, days_to_expiry: int, min_transfer_units: int, window_days: int
 ) -> ExpiryAction:
+    """Pick the expiry action for one batch. O(1)."""
     if projected_wastage >= min_transfer_units:
         return ExpiryAction.REDISTRIBUTE  # another facility can consume it in time
-    if projected_wastage > 0 or days_to_expiry <= window_days // 3:
+    if projected_wastage > 0 or days_to_expiry <= window_days // _USE_FIRST_FRACTION:
         return ExpiryAction.USE_FIRST  # dispense this batch first (FEFO)
     return ExpiryAction.MONITOR
 
@@ -27,7 +30,10 @@ def assess_expiry(
     min_transfer_units: int,
     window_days: int = DEFAULT_WINDOW_DAYS,
 ) -> list[ExpiryRisk]:
-    """Return batches that expire within the window or are projected to be wasted."""
+    """Return batches that expire within the window or are projected to be wasted.
+
+    O(B log B) for B batches (one pass plus a sort by value at risk).
+    """
     risks: list[ExpiryRisk] = []
     for batch in batches:
         days_to_expiry = (batch.expiry_date - as_of).days

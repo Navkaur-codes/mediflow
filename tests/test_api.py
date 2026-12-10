@@ -8,7 +8,13 @@ from app.main import create_app
 
 def test_health(client):
     body = client.get("/api/health").json()
-    assert body == {"status": "ok", "llm_enabled": False}
+    assert body == {
+        "status": "ok",
+        "llm_enabled": False,
+        "llm_model": None,
+        "approvals_protected": False,
+        "horizon_days": 120,
+    }
 
 
 def test_index_and_security_headers(client):
@@ -56,7 +62,7 @@ def test_forecasts_filter_by_facility_and_risk(client):
 
 def test_forecast_detail_includes_series(client):
     body = client.get("/api/forecasts/FAC-A/MED-AMX").json()
-    assert len(body["forecast_daily"]) == len(body["projected_stock"]) == 60
+    assert len(body["forecast_daily"]) == len(body["projected_stock"]) == 120
     assert len(body["history_daily"]) == 90
 
 

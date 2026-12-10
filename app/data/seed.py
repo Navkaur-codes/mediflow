@@ -187,7 +187,7 @@ _BASE_DAILY_DEMAND = {
     "MED-IFA": 2.2,
 }
 _FACILITY_SCALE = {"FAC-A": 1.8, "FAC-B": 1.0, "FAC-C": 1.0, "FAC-D": 0.6, "FAC-E": 0.5, "FAC-F": 0.5}
-# Sunday … Saturday multipliers (date.weekday(): Monday=0).
+# Monday … Sunday multipliers, indexed by date.weekday() (Monday=0, Sunday=6).
 _WEEKDAY_FACTOR = (1.10, 1.05, 1.05, 1.00, 1.05, 0.85, 0.60)
 
 

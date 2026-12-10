@@ -5,10 +5,16 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/health
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.9
+      # Render's proxy appends the real client IP last in X-Forwarded-For.
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
       - key: GROQ_API_KEY
+        sync: false
+      # Set a long random value to require a token for approving/executing transfers.
+      - key: APPROVER_TOKEN
         sync: false

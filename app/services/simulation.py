@@ -27,7 +27,11 @@ class StockProjection:
 
 
 def project_stock(batches: list[Batch], daily_demand: list[float], as_of: date) -> StockProjection:
-    """Simulate dispensing ``daily_demand`` from ``batches`` in FEFO order."""
+    """Simulate dispensing ``daily_demand`` from ``batches`` in FEFO order.
+
+    O(B log B + H * B) time for B batches and an H-day horizon (B is tiny per pair,
+    so this is effectively linear in H); O(B + H) memory.
+    """
     live = sorted(
         ([b.id, b.expiry_date, float(b.quantity)] for b in batches if b.quantity > 0),
         key=lambda item: item[1],

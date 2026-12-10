@@ -2,13 +2,15 @@
 
 Each insight answers the three questions the challenge asks for:
 *why* a shortage (or wastage) will happen, *which facilities* are affected and
-*which supply-chain action* reduces the risk.
+*which supply-chain action* reduces the risk. Rejected transfers are never
+recommended. O(P log P + E) for P risky pairs and E expiry risks.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
 
+from app.constants import HIGH_VALUE_WASTAGE_INR, RISING_TREND_PCT
 from app.models.schemas import (
     ExpiryAction,
     ExpiryRisk,
@@ -19,10 +21,11 @@ from app.models.schemas import (
     RiskLevel,
     StockForecast,
     TransferProposal,
+    TransferStatus,
 )
 from app.services.risk import severity_rank
 
-_RISING_TREND_PCT = 10
+_VERB = {TransferStatus.PENDING_APPROVAL: "Approve", TransferStatus.APPROVED: "Execute approved"}
 
 
 def _money(value: float) -> str:
@@ -30,6 +33,7 @@ def _money(value: float) -> str:
 
 
 def shortage_reasons(forecast: StockForecast, medicine: Medicine) -> list[str]:
+    """Plain-language causes of a predicted shortage. O(1)."""
     reasons = []
     days = forecast.days_to_stockout
     reasons.append(
@@ -37,7 +41,7 @@ def shortage_reasons(forecast: StockForecast, medicine: Medicine) -> list[str]:
         f"at ~{forecast.avg_daily_demand:.1f}/day, but a new order takes "
         f"{medicine.lead_time_days} days to arrive."
     )
-    if forecast.trend_pct >= _RISING_TREND_PCT:
+    if forecast.trend_pct >= RISING_TREND_PCT:
         reasons.append(f"Consumption rose {forecast.trend_pct:.0f}% over the last 4 weeks.")
     if forecast.current_stock > forecast.usable_stock:
         reasons.append(
@@ -58,7 +62,7 @@ def _shortage_insight(
 ) -> Insight:
     facility = facilities[forecast.facility_id]
     actions = [
-        f"Approve transfer {t.id}: {t.quantity} {medicine.unit}s from "
+        f"{_VERB[t.status]} transfer {t.id}: {t.quantity} {medicine.unit}s from "
         f"{facilities[t.from_facility_id].name} ({t.distance_km:.0f} km, ~{t.travel_days} day)."
         for t in inbound
     ]
@@ -98,7 +102,7 @@ def _expiry_insight(
     facility = facilities[risk.facility_id]
     moved = [t for t in outbound if risk.batch_id in t.batch_ids]
     actions = [
-        f"Approve transfer {t.id}: send {t.quantity} {medicine.unit}s to "
+        f"{_VERB[t.status]} transfer {t.id}: send {t.quantity} {medicine.unit}s to "
         f"{facilities[t.to_facility_id].name}, which needs them now."
         for t in moved
     ] or [
@@ -112,7 +116,7 @@ def _expiry_insight(
         if saved
         else f"Up to {_money(risk.value_at_risk)} of stock can still be saved."
     )
-    severity = RiskLevel.HIGH if risk.value_at_risk >= 500 else RiskLevel.MEDIUM
+    severity = RiskLevel.HIGH if risk.value_at_risk >= HIGH_VALUE_WASTAGE_INR else RiskLevel.MEDIUM
     return Insight(
         id=f"INS-E-{risk.batch_id}",
         severity=severity,
@@ -140,9 +144,12 @@ def build_insights(
     medicines: dict[str, Medicine],
     facilities: dict[str, Facility],
 ) -> list[Insight]:
+    """Ranked, explained insights: shortages first, then avoidable expiry wastage."""
     inbound: dict[tuple[str, str], list[TransferProposal]] = defaultdict(list)
     outbound: dict[tuple[str, str], list[TransferProposal]] = defaultdict(list)
     for t in transfers:
+        if t.status not in _VERB:
+            continue  # rejected: a human said no, so do not recommend it again
         inbound[(t.to_facility_id, t.medicine_id)].append(t)
         outbound[(t.from_facility_id, t.medicine_id)].append(t)
     purchase_by_key = {(p.facility_id, p.medicine_id): p for p in purchases}

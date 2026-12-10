@@ -14,7 +14,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "C4", "RUF"]
 ignore = ["RUF001", "RUF002", "RUF003"]  # ₹ and · are intentional in UI text
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S101"]  # asserts are how pytest works
+"tests/*" = ["S101", "S105", "S106"]  # asserts are how pytest works; tokens here are test fixtures
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

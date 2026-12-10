@@ -41,3 +41,27 @@ def test_pasted_key_whitespace_and_quotes_are_removed(monkeypatch):
         assert settings.groq_model == "openai/gpt-oss-120b"
     finally:
         get_settings.cache_clear()
+
+
+def test_security_settings_from_environment(monkeypatch):
+    monkeypatch.setenv("APPROVER_TOKEN", " 'tok-123' ")
+    monkeypatch.setenv("TRUST_PROXY_HEADERS", "true")
+    get_settings.cache_clear()
+    try:
+        settings = get_settings()
+        assert settings.approver_token == "tok-123"
+        assert settings.trust_proxy_headers is True
+    finally:
+        get_settings.cache_clear()
+
+
+def test_security_settings_default_to_safe_values(monkeypatch):
+    monkeypatch.delenv("APPROVER_TOKEN", raising=False)
+    monkeypatch.delenv("TRUST_PROXY_HEADERS", raising=False)
+    get_settings.cache_clear()
+    try:
+        settings = get_settings()
+        assert settings.approver_token is None
+        assert settings.trust_proxy_headers is False
+    finally:
+        get_settings.cache_clear()

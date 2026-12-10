@@ -20,13 +20,17 @@ import re
 import httpx
 
 from app.config import Settings
-from app.data.repository import InventoryRepository
+from app.constants import ASSISTANT_LIST_ITEMS, MAX_FACTS_PER_SECTION
+from app.data.repository import RepositoryReader
 from app.models.schemas import AssistantAnswer, RiskLevel
 from app.services.analytics import AnalysisResult
 
 logger = logging.getLogger(__name__)
 
-_MAX_FACTS = 12
+_MAX_FACTS = MAX_FACTS_PER_SECTION
+_LLM_TEMPERATURE = 0.2
+_LLM_MAX_TOKENS = 1024  # reasoning models spend part of this budget thinking before they answer
+_ERROR_MESSAGE_CHARS = 200
 _SYSTEM_PROMPT = (
     "You are MediFlow, a medicine supply-chain assistant for district health managers. "
     "Answer ONLY from the FACTS provided. If the facts do not contain the answer, say so. "
@@ -54,7 +58,7 @@ def detect_intent(question: str) -> str:
 class FactSheet:
     """Human-readable facts derived from an analysis, optionally scoped to one facility."""
 
-    def __init__(self, result: AnalysisResult, repo: InventoryRepository, facility_id: str | None) -> None:
+    def __init__(self, result: AnalysisResult, repo: RepositoryReader, facility_id: str | None) -> None:
         self._result = result
         self._repo = repo
         self._facility_id = facility_id
@@ -129,6 +133,7 @@ class FactSheet:
 
 
 def rule_based_answer(question: str, facts: FactSheet) -> str:
+    """Deterministic answer from the fact sheet for the detected intent. O(facts)."""
     intent = detect_intent(question)
     sections = {
         "shortage": (
@@ -166,8 +171,9 @@ def rule_based_answer(question: str, facts: FactSheet) -> str:
     items = provider()
     if not items:
         return f"{title}: none found for this scope. No action needed right now."
-    bullet_list = "\n".join(f"• {item}" for item in items[:5])
-    more = f"\n…and {len(items) - 5} more." if len(items) > 5 else ""
+    shown = ASSISTANT_LIST_ITEMS
+    bullet_list = "\n".join(f"• {item}" for item in items[:shown])
+    more = f"\n…and {len(items) - shown} more." if len(items) > shown else ""
     return f"{title}:\n{bullet_list}{more}\nNext step: {action}"
 
 
@@ -175,8 +181,9 @@ _WHITESPACE = re.compile(r"\s+")
 
 
 def sanitise_question(question: str, max_chars: int) -> str:
-    """Collapse whitespace and strip control characters."""
+    """Collapse whitespace, strip control characters and neutralise the prompt delimiter."""
     cleaned = "".join(ch for ch in question if ch.isprintable() or ch.isspace())
+    cleaned = cleaned.replace('"""', '"')  # the question is wrapped in triple quotes for the LLM
     return _WHITESPACE.sub(" ", cleaned).strip()[:max_chars]
 
 
@@ -191,14 +198,25 @@ def describe_llm_error(exc: Exception) -> str:
             message = str(exc.response.json().get("error", {}).get("message", ""))
         except (ValueError, AttributeError):
             message = ""
-        return f"HTTP {exc.response.status_code}: {message[:200] or 'no details'}"
+        return f"HTTP {exc.response.status_code}: {message[:_ERROR_MESSAGE_CHARS] or 'no details'}"
     return type(exc).__name__
 
 
 class SupplyAssistant:
     def __init__(self, settings: Settings, client: httpx.Client | None = None) -> None:
         self._settings = settings
-        self._client = client
+        self._client = client  # created lazily and reused (connection pooling)
+
+    def close(self) -> None:
+        """Release pooled connections (called on application shutdown)."""
+        if self._client is not None:
+            self._client.close()
+            self._client = None
+
+    def _http(self) -> httpx.Client:
+        if self._client is None:
+            self._client = httpx.Client(timeout=self._settings.llm_timeout_seconds)
+        return self._client
 
     @property
     def llm_enabled(self) -> bool:
@@ -218,9 +236,8 @@ class SupplyAssistant:
         model = self._settings.groq_model
         payload: dict[str, object] = {
             "model": model,
-            "temperature": 0.2,
-            # Reasoning models spend part of this budget thinking before they answer.
-            "max_tokens": 1024,
+            "temperature": _LLM_TEMPERATURE,
+            "max_tokens": _LLM_MAX_TOKENS,
             "messages": [
                 {"role": "system", "content": _SYSTEM_PROMPT},
                 {
@@ -234,14 +251,9 @@ class SupplyAssistant:
             # Keep the hidden reasoning short so answers stay fast and fit the token budget.
             payload["reasoning_effort"] = "low"
         headers = {"Authorization": f"Bearer {self._settings.groq_api_key}"}
-        client = self._client or httpx.Client(timeout=self._settings.llm_timeout_seconds)
-        try:
-            response = client.post(self._settings.groq_url, json=payload, headers=headers)
-            response.raise_for_status()
-            content = response.json()["choices"][0]["message"]["content"]
-        finally:
-            if self._client is None:
-                client.close()
+        response = self._http().post(self._settings.groq_url, json=payload, headers=headers)
+        response.raise_for_status()
+        content = response.json()["choices"][0]["message"]["content"]
         text = str(content).strip()
         if not text:
             raise ValueError("empty completion")

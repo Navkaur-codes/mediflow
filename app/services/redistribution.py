@@ -12,6 +12,10 @@ Rules
   can actually dispense before that batch expires (after travel time).
 * Transport constraints: max road distance and cold-chain capability.
 * Output is a *proposal* (PENDING_APPROVAL) for authorised personnel.
+
+Complexity per medicine with F facilities and B batches: O(B log B) to sort donor
+lots plus O(R * D * L) greedy matching (R receivers, D donors, L lots per donor),
+which is far below 1 ms for a district network.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ from datetime import date
 from app.config import Settings
 from app.models.schemas import (
     Batch,
+    BatchAllocation,
     Facility,
     Medicine,
     RiskLevel,
@@ -104,11 +109,12 @@ def _transport_ok(
     return within_range and cold_chain_ok
 
 
-def _allocate(
-    donor: _Donor, receiver: StockForecast, need: int, days_in_transit: int, as_of: date
-) -> tuple[int, int, list[str]]:
-    """Plan units to take from ``donor`` lots; returns (qty, wastage avoided, batch ids)."""
-    plan: list[tuple[_Lot, int]] = []
+_Plan = list[tuple[_Lot, int]]
+
+
+def _allocate(donor: _Donor, receiver: StockForecast, need: int, days_in_transit: int, as_of: date) -> _Plan:
+    """Plan units to take from each ``donor`` lot, earliest expiry first. O(L)."""
+    plan: _Plan = []
     remaining = need
     for lot in donor.lots:
         if remaining <= 0:
@@ -119,22 +125,18 @@ def _allocate(
         if take > 0:
             plan.append((lot, take))
             remaining -= take
-    qty = sum(take for _, take in plan)
-    avoided = sum(min(take, lot.wasted) for lot, take in plan)
-    return qty, avoided, [lot.batch.id for lot, _ in plan]
+    return plan
 
 
-def _commit(donor: _Donor, batch_ids: list[str], qty: int) -> None:
-    remaining = qty
-    for lot in donor.lots:
-        if lot.batch.id in batch_ids and remaining > 0:
-            take = min(lot.available, remaining)
-            lot.available -= take
-            lot.wasted = max(0, lot.wasted - take)
-            remaining -= take
+def _commit(plan: _Plan) -> None:
+    """Apply exactly the planned quantities so later receivers see the true donor stock."""
+    for lot, take in plan:
+        lot.available -= take
+        lot.wasted = max(0, lot.wasted - take)
 
 
 def propose_transfers(data: RedistributionInput, settings: Settings) -> list[TransferProposal]:
+    """Match surplus to shortage for every medicine, most urgent receiver first."""
     proposals: list[TransferProposal] = []
     by_medicine: dict[str, list[StockForecast]] = {}
     for forecast in data.forecasts.values():
@@ -178,14 +180,13 @@ def _match_receiver(
         if need <= 0:
             break
         days = travel_days(distance, settings.road_km_per_day)
-        qty, avoided, batch_ids = _allocate(donor, receiver, need, days, data.as_of)
+        plan = _allocate(donor, receiver, need, days, data.as_of)
+        qty = sum(take for _, take in plan)
         if qty < settings.min_transfer_units:
             continue
-        _commit(donor, batch_ids, qty)
+        _commit(plan)
         need -= qty
-        proposals.append(
-            _proposal(receiver, medicine, donor.facility, dst, qty, avoided, batch_ids, distance, days)
-        )
+        proposals.append(_proposal(receiver, medicine, donor.facility, dst, plan, distance, days))
     return proposals
 
 
@@ -194,12 +195,12 @@ def _proposal(
     medicine: Medicine,
     src: Facility,
     dst: Facility,
-    qty: int,
-    avoided: int,
-    batch_ids: list[str],
+    plan: _Plan,
     distance: float,
     days: int,
 ) -> TransferProposal:
+    qty = sum(take for _, take in plan)
+    avoided = sum(min(take, lot.wasted) for lot, take in plan)
     stockout = receiver.days_to_stockout
     in_time = stockout is None or days <= stockout
     when = f"in {stockout} days" if stockout is not None else "later in the horizon"
@@ -215,7 +216,11 @@ def _proposal(
         from_facility_id=src.id,
         to_facility_id=dst.id,
         quantity=qty,
-        batch_ids=batch_ids,
+        batch_ids=[lot.batch.id for lot, _ in plan],
+        allocations=[
+            BatchAllocation(batch_id=lot.batch.id, quantity=take, expiry_date=lot.batch.expiry_date)
+            for lot, take in plan
+        ],
         distance_km=distance,
         travel_days=days,
         arrives_before_stockout=in_time,
